@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>欢迎使用轻译 ClearNote · 30 秒上手</title>
+    <link rel="stylesheet" href="./onboarding.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="hero">
+        <img src="../../icons/icon128.png" alt="ClearNote" class="hero-logo" />
+        <h1>欢迎使用「轻译 ClearNote」</h1>
+        <p>无需注册、无需配置任何复杂参数，专为日常英文办公打造。</p>
+        <span class="ready-pill">✅ 已安装就绪 · 现在就能直接使用</span>
+      </header>
+
+      <div class="step-list">
+        <!-- 第一步：固定图标与侧边栏 -->
+        <section class="step-card">
+          <div class="step-header">
+            <span class="step-num">1</span>
+            <h2 class="step-title">把图标固定在浏览器右上角，随用随开</h2>
+          </div>
+          <p class="step-desc">
+            平时看英文邮件或 Slack/Teams 消息流时，点一下图标或打开<strong>右侧边栏伴读</strong>，复制任何英文都会自动显示中文意思。
+          </p>
+          <div class="pin-guide">
+            <span class="pin-box">🧩 点击浏览器右上角「拼图图标」</span>
+            <span class="arrow">→</span>
+            <span class="pin-box">📌 找到「轻译 ClearNote」点一下图钉</span>
+            <span class="arrow">→</span>
+            <button id="trySidePanelBtn" class="btn-secondary" type="button">
+              点我打开右侧边栏试试 ↗
+            </button>
+          </div>
+        </section>
+
+        <!-- 第二步：体验读英文消息流 -->
+        <section class="step-card">
+          <div class="step-header">
+            <span class="step-num">2</span>
+            <h2 class="step-title">读英文消息：复制即懂，也可以连按两次 Ctrl+C / Cmd+C</h2>
+          </div>
+          <p class="step-desc">
+            试着点击下方按钮（或在页面中选中这段英文连按两次复制），立即查看高可读性中文译文：
+          </p>
+          <div class="demo-quote">
+            <div class="demo-meta">💬 海外同事发来的工作消息示例：</div>
+            <div id="demoMessageText">
+              Hey team, just a quick heads-up — the client moved our review meeting to Thursday afternoon, so we have extra time to polish the slides.
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="tryTranslateDemoBtn" class="btn-primary" type="button">
+              📋 一键复制并查看中文翻译
+            </button>
+          </div>
+          <div id="translateDemoResult" class="demo-result"></div>
+        </section>
+
+        <!-- 第三步：体验写英文语法纠错 + 中英讲解切换 -->
+        <section class="step-card">
+          <div class="step-header">
+            <span class="step-num">3</span>
+            <h2 class="step-title">写英文回复：不仅帮你改对，还讲清楚「为什么这样改」</h2>
+          </div>
+          <p class="step-desc">
+            你可以自由选择用<strong>中文</strong>或<strong>英文</strong>查看语法与表达原因，边办公边积累地道表达：
+          </p>
+          <div class="demo-quote">
+            <div class="demo-meta">✉️ 待发送的英文回复草稿（含 4 处常见办公易错点）：</div>
+            <div id="demoGrammarText">
+              Hi Mark, we discussed about the schedule on yesterday. Please kindly check the attachment, and I look forward to hear your feedbacks!
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="tryGrammarDemoBtn" class="btn-primary" type="button">
+              ✍️ 点我检查语法与原因
+            </button>
+            <div class="lang-pill-group">
+              <button id="demoLangZh" class="lang-pill active" type="button">中文讲解</button>
+              <button id="demoLangEn" class="lang-pill" type="button">English</button>
+            </div>
+          </div>
+          <div id="grammarDemoResult" class="demo-result"></div>
+        </section>
+
+        <!-- 第四步：确认顺手习惯 -->
+        <section class="step-card">
+          <div class="step-header">
+            <span class="step-num">4</span>
+            <h2 class="step-title">选择你觉得最舒服的网页唤起习惯（随时可改）</h2>
+          </div>
+          <div class="habit-row">
+            <label class="habit-option">
+              <input type="checkbox" id="onboardDoubleCopy" checked />
+              <div>
+                <div style="font-weight: 700; font-size: 14.5px;">连按两次复制弹出翻译</div>
+                <div style="font-size: 13px; color: #586661;">
+                  平时复制一次完全不打扰；快速按两次 Cmd+C / Ctrl+C 才弹出翻译卡片
+                </div>
+              </div>
+            </label>
+            <label class="habit-option">
+              <input type="checkbox" id="onboardSelectDot" checked />
+              <div>
+                <div style="font-weight: 700; font-size: 14.5px;">划词后显示安静小图标</div>
+                <div style="font-size: 13px; color: #586661;">
+                  选中文字只在右下角浮现一个小圆点，点它才展开，绝不遮挡阅读视线
+                </div>
+              </div>
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <div class="footer-done">
+        <button id="finishOnboardingBtn" class="btn-primary" style="padding: 12px 28px; font-size: 16px;" type="button">
+          开始轻松英文办公 →
+        </button>
+      </div>
+    </div>
+
+    <script type="module" src="./onboarding.js"></script>
+  </body>
+</html>

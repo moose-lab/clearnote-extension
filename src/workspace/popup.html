@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>轻译 ClearNote</title>
+    <link rel="stylesheet" href="./workspace.css" />
+  </head>
+  <body data-view="popup">
+    <header class="app-header">
+      <div class="brand-row">
+        <img src="../../icons/icon48.png" alt="ClearNote" class="brand-logo" />
+        <div>
+          <div class="brand-title">轻译 ClearNote</div>
+          <div class="brand-sub">英文办公实时互译 · 语法解析</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="openSidePanelBtn" class="ghost-btn" title="固定到浏览器右侧，看英文消息流不遮挡屏幕">
+          📌 侧边栏伴读
+        </button>
+        <button id="openPrefsBtn" class="ghost-btn" title="调整唤起习惯与查看新手指南">
+          习惯设置
+        </button>
+      </div>
+    </header>
+
+    <nav class="mode-nav" aria-label="功能切换">
+      <button id="tabTranslate" class="mode-tab active" type="button">
+        💬 读消息 · 实时互译
+      </button>
+      <button id="tabGrammar" class="mode-tab" type="button">
+        ✍️ 写英文 · 语法纠错
+      </button>
+    </nav>
+
+    <main class="main-scroll">
+      <!-- 模式一：实时翻译 + 剪贴板伴读 -->
+      <section id="sectionTranslate" class="panel-section active">
+        <div class="quick-bar">
+          <label class="live-clip-toggle" title="开启后，复制任何英文消息都会自动读取并翻译为中文">
+            <input type="checkbox" id="liveClipboardToggle" checked />
+            <span>自动读取剪贴板翻译</span>
+          </label>
+          <div style="display: flex; gap: 6px;">
+            <button id="pasteToTranslateBtn" class="ghost-btn" type="button">📋 粘贴剪贴板</button>
+            <button id="clearTranslateBtn" class="text-btn" type="button">清空</button>
+          </div>
+        </div>
+
+        <div class="card input-card">
+          <textarea
+            id="translateInput"
+            class="editor-textarea"
+            placeholder="在这里输入或粘贴文字（复制英文消息自动译中文；输入中文想法自动译英文）…"
+          ></textarea>
+          <div class="input-footer">
+            <div class="pill-select-group" id="targetLangGroup">
+              <button class="pill-btn active" data-target="auto" type="button">自动识别中/英</button>
+              <button class="pill-btn" data-target="zh-CN" type="button">译为中文</button>
+              <button class="pill-btn" data-target="en" type="button">译为英文</button>
+            </div>
+            <span id="translateStatusText" style="font-size: 12px; color: #76847f;">实时互译就绪</span>
+          </div>
+        </div>
+
+        <div class="card" id="translateResultCard">
+          <div class="result-header">
+            <span id="directionBadge" class="badge-soft">中英实时互译</span>
+          </div>
+          <div id="translateOutput" class="readable-output">
+            <span class="empty-hint">
+              复制一段英文工作消息，或在上方输入文字，这里会立刻显示清晰易读的译文。
+            </span>
+          </div>
+          <div id="dictContainer" class="dict-section" style="display: none;"></div>
+          <div class="result-actions" id="translateActions" style="display: none;">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button id="copyTranslationBtn" class="primary-btn" type="button">复制译文</button>
+              <button id="sendToGrammarBtn" class="secondary-btn" type="button">
+                🔍 去检查这段英文语法
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="history-box" id="historySection" style="display: none;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 12.5px; font-weight: 600; color: #5f6c67;">最近查看过的消息</span>
+            <button id="clearHistoryBtn" class="text-btn" type="button">清空记录</button>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </div>
+      </section>
+
+      <!-- 模式二：写英文语法纠错 + 中/英双语原理解析 -->
+      <section id="sectionGrammar" class="panel-section">
+        <div class="lang-toggle-bar">
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <span style="font-size: 13px; font-weight: 600; color: #4c5955;">原因讲解语言：</span>
+            <div class="explain-switch">
+              <button id="explainZhBtn" class="explain-opt active" type="button">中文讲解</button>
+              <button id="explainEnBtn" class="explain-opt" type="button">English</button>
+            </div>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button id="trySampleBtn" class="ghost-btn" type="button">试一句职场例句</button>
+            <button id="pasteToGrammarBtn" class="ghost-btn" type="button">📋 粘贴</button>
+          </div>
+        </div>
+
+        <div class="card input-card">
+          <textarea
+            id="grammarInput"
+            class="editor-textarea"
+            placeholder="粘贴或写下你准备发送的英文邮件、Slack/Teams 回复，自动纠错并讲解为什么这样改…"
+          ></textarea>
+          <div class="input-footer">
+            <button id="clearGrammarBtn" class="text-btn" type="button">清空内容</button>
+            <button id="runGrammarBtn" class="primary-btn" type="button">立即检查语法</button>
+          </div>
+        </div>
+
+        <div id="grammarOutputArea" style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="card">
+            <div class="empty-hint">
+              写完英文不敢直接发？粘贴到上方文本框，不仅会帮你改成自然得体的英文，还会用<strong>大白话（可选中文或英文）</strong>告诉你原本哪里不自然、为什么这样改。
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 温和的 AI 进阶需求调研入口（不打扰核心体验，专门收集早期用户反馈） -->
+    <footer class="survey-banner">
+      <div class="survey-banner-text">
+        <strong id="surveyBannerTitle">✨ 想要 AI 母语级商务语气改写？</strong>
+        <span id="surveyBannerDesc">先听听你的真实办公需求，再决定后续方案</span>
+      </div>
+      <button id="openSurveyBtn" class="survey-trigger-btn" type="button">参与 20 秒投票</button>
+    </footer>
+
+    <!-- 习惯设置抽屉 -->
+    <div id="prefsModal" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="sheet-header">
+          <span class="sheet-title">日常使用习惯</span>
+          <button id="closePrefsBtn" class="text-btn" type="button">关闭 ✕</button>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">连按两次复制（Cmd+C / Ctrl+C）弹出翻译</div>
+            <div class="setting-desc">浏览网页或英文消息时，快速按两次复制即可原地看中文译文</div>
+          </div>
+          <input type="checkbox" id="prefDoubleCopy" style="width:18px;height:18px;accent-color:#177961;" />
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">选中文字后显示安静小图标</div>
+            <div class="setting-desc">不会自动弹大框遮挡视线，点击角落小图标才展开翻译或纠错</div>
+          </div>
+          <input type="checkbox" id="prefSelectionDot" style="width:18px;height:18px;accent-color:#177961;" />
+        </div>
+
+        <div class="setting-row" style="border-bottom: none;">
+          <div>
+            <div class="setting-label">打开插件时自动读取剪贴板</div>
+            <div class="setting-desc">复制一段英文后点开插件，无需再按粘贴即可看到译文</div>
+          </div>
+          <input type="checkbox" id="prefAutoClip" style="width:18px;height:18px;accent-color:#177961;" />
+        </div>
+
+        <div style="font-size:12px;color:#76847f;background:#f8faf9;padding:8px 10px;border-radius:8px;margin-top:8px;">
+          🔒 隐私承诺：仅在你复制/输入文本进行翻译或语法检查时实时传输该文本，绝不记录密码或无关网页浏览历史。
+          <a href="https://clearnote-service.moosemosse19.workers.dev/privacy" target="_blank" rel="noopener noreferrer" style="color:#177961;font-weight:600;text-decoration:none;">查看完整隐私政策 ↗</a>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid #eef1ef;">
+          <button id="reopenOnboardingBtn" class="ghost-btn" type="button">📖 查看 30 秒图文上手指南</button>
+          <button id="exportSurveyDataBtn" class="text-btn" type="button" title="产品调研数据导出">导出调研记录</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI 大模型高阶功能早期用户调研表 -->
+    <div id="surveyModal" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="sheet-header">
+          <span class="sheet-title">✨ AI 进阶英文办公助手 · 需求征集</span>
+          <button id="closeSurveyBtn" class="text-btn" type="button">关闭 ✕</button>
+        </div>
+        <p style="font-size:13px;color:#596661;margin-bottom:14px;">
+          目前基础翻译与语法纠错完全免费开箱即用。我们正在规划高阶 AI 母语润色能力，想听听你最真实的办公痛点：
+        </p>
+
+        <div class="survey-q">
+          <div class="survey-q-title">1. 你最常在什么场景读写英文？（可多选）</div>
+          <div class="chip-grid" data-survey-group="scenes" data-multi="true">
+            <button type="button" class="choice-chip" data-val="即时消息 (Slack/Teams/飞书)">即时消息 (Slack / Teams / 飞书)</button>
+            <button type="button" class="choice-chip" data-val="收发英文邮件">收发英文邮件</button>
+            <button type="button" class="choice-chip" data-val="写英文文档/周报">写英文文档 / 周报</button>
+            <button type="button" class="choice-chip" data-val="阅读海外资料/工单">阅读海外资料 / 工单</button>
+          </div>
+        </div>
+
+        <div class="survey-q">
+          <div class="survey-q-title">2. 如果接入高阶 AI，你最希望帮你解决什么？（可多选）</div>
+          <div class="chip-grid" data-survey-group="features" data-multi="true">
+            <button type="button" class="choice-chip" data-val="改成礼貌得体的商务委婉语气">改成礼貌得体的商务委婉语气</button>
+            <button type="button" class="choice-chip" data-val="深度讲解为什么我的中式英语不地道">深度讲解为什么中式英语不地道</button>
+            <button type="button" class="choice-chip" data-val="结合上下文准确翻译行业黑话与缩写">结合上下文翻译职场黑话与缩写</button>
+            <button type="button" class="choice-chip" data-val="中文要点一键生成完整英文邮件">中文要点一键生成地道英文回复</button>
+          </div>
+        </div>
+
+        <div class="survey-q">
+          <div class="survey-q-title">3. 你更喜欢哪种使用方式？（单选）</div>
+          <div class="chip-grid" data-survey-group="plan" data-multi="false">
+            <button type="button" class="choice-chip" data-val="官方包干免配置，小额月度会员直接用">装上直接用，免去任何配置（小额订阅）</button>
+            <button type="button" class="choice-chip" data-val="免费基础版为主，偶尔按次数包购买AI润色">平时用免费版，按需买 AI 次数包</button>
+            <button type="button" class="choice-chip" data-val="希望公司团队统一开通账号">希望公司 / 团队统一采购开通</button>
+          </div>
+        </div>
+
+        <div class="survey-q">
+          <div class="survey-q-title">4. 还有什么槽点或期待？也可留下邮箱获取免费内测邀请（选填）</div>
+          <input
+            type="text"
+            id="surveyContactInput"
+            class="survey-input"
+            placeholder="例如：写催进度邮件总怕太生硬 / 邮箱 xxx@example.com"
+          />
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button id="cancelSurveyBtn" class="ghost-btn" type="button">稍后再说</button>
+          <button id="submitSurveyBtn" class="primary-btn" type="button">提交我的想法</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./workspace.js"></script>
+  </body>
+</html>

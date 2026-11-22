@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "ClearNote 轻译 · 英文办公翻译与语法伴侣",
+  "short_name": "ClearNote 轻译",
+  "version": "1.0.0",
+  "homepage_url": "https://clearnote-service.moosemosse19.workers.dev",
+  "description": "专为英文办公打造：剪贴板与文本框实时中英互译、英文语法纠错及中/英双语原理解析，零配置开箱即用。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "打开 ClearNote 轻译（翻译 / 语法纠错）",
+    "default_popup": "src/workspace/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "src/workspace/sidepanel.html"
+  },
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "clipboardRead",
+    "sidePanel",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "https://translate.googleapis.com/*",
+    "https://clients5.google.com/*",
+    "https://api.mymemory.translated.net/*",
+    "https://api.languagetool.org/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["src/content/content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

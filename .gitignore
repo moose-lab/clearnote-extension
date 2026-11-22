@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+*.log
+.env
+.env.*
+
+# Local Chrome Web Store submission notes, unpacked staging, and build zips
+# (Release zips are published as GitHub Release assets instead of committed to git)
+release/
