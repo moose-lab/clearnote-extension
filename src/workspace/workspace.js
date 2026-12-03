@@ -1,3 +1,5 @@
+import { resolveInputIntent, formatSourceLabel } from "../shared/intent.js";
+
 const SAMPLE_SENTENCES = [
   "Hi Sarah, please kindly check the informations below. We discussed about this on last Friday, and I look forward to hear your feedbacks.",
   "I very appreciate if you could confirm about the schedule on next Monday. Please revert back to me if you are convenient.",
@@ -20,12 +22,16 @@ let lastTranslateResult = null;
 let lastGrammarResult = null;
 let translateTimer = null;
 let grammarTimer = null;
+let translateRequestSeq = 0;
+let grammarRequestSeq = 0;
 
 // DOM refs
 const tabTranslate = document.getElementById("tabTranslate");
 const tabGrammar = document.getElementById("tabGrammar");
 const sectionTranslate = document.getElementById("sectionTranslate");
 const sectionGrammar = document.getElementById("sectionGrammar");
+const sourceContextText = document.getElementById("sourceContextText");
+const syncPageSelectionBtn = document.getElementById("syncPageSelectionBtn");
 
 const liveClipboardToggle = document.getElementById("liveClipboardToggle");
 const pasteToTranslateBtn = document.getElementById("pasteToTranslateBtn");
@@ -154,6 +160,7 @@ function syncSettingsUI() {
 
 async function runTranslateNow(textOverride) {
   const text = (typeof textOverride === "string" ? textOverride : translateInput.value).trim();
+  const reqId = ++translateRequestSeq;
   if (!text) {
     directionBadge.textContent = "中英实时互译";
     translateStatusText.textContent = "实时互译就绪";
@@ -170,6 +177,8 @@ async function runTranslateNow(textOverride) {
     text,
     preferredTarget
   });
+
+  if (reqId !== translateRequestSeq) return;
 
   if (!res?.ok) {
     translateStatusText.textContent = "网络波动";
@@ -243,6 +252,7 @@ function renderGrammarResult() {
       </div>
     `;
     document.getElementById("copyCorrectedDynamicBtn")?.addEventListener("click", (e) => {
+      lastSeenClipboard = res.correctedText;
       navigator.clipboard.writeText(res.correctedText).catch(() => {});
       flashBtn(e.currentTarget, isZh ? "已复制 ✓" : "Copied ✓");
     });
@@ -322,6 +332,7 @@ function renderGrammarResult() {
   `;
 
   document.getElementById("copyCorrectedDynamicBtn")?.addEventListener("click", (e) => {
+    lastSeenClipboard = res.correctedText;
     navigator.clipboard.writeText(res.correctedText).catch(() => {});
     flashBtn(e.currentTarget, isZh ? "已复制 ✓" : "Copied ✓");
   });
@@ -337,6 +348,7 @@ function renderGrammarResult() {
 
 async function runGrammarNow(textOverride) {
   const text = (typeof textOverride === "string" ? textOverride : grammarInput.value).trim();
+  const reqId = ++grammarRequestSeq;
   if (!text) {
     lastGrammarResult = null;
     renderGrammarResult();
@@ -348,6 +360,8 @@ async function runGrammarNow(textOverride) {
   runGrammarBtn.disabled = true;
 
   const res = await sendMsg({ type: "CHECK_GRAMMAR", text });
+  if (reqId !== grammarRequestSeq) return;
+
   runGrammarBtn.textContent = isZh ? "立即检查语法" : "Check Grammar";
   runGrammarBtn.disabled = false;
 
@@ -392,6 +406,84 @@ function syncTargetPills() {
   });
 }
 
+function updateSourceContextBar(source, isEditable = false, reason = "") {
+  if (!sourceContextText) return;
+  const label = formatSourceLabel(source, isEditable);
+  sourceContextText.innerHTML = reason
+    ? `来源：<strong>${escapeHtml(label)}</strong> · ${escapeHtml(reason)}`
+    : `来源：<strong>${escapeHtml(label)}</strong>`;
+}
+
+async function getActivePageContext() {
+  try {
+    if (!chrome.tabs?.query || !chrome.tabs?.sendMessage) return { ok: false };
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs?.[0];
+    if (!tab?.id) return { ok: false };
+
+    return await new Promise((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve({ ok: false });
+        }
+      }, 450);
+
+      chrome.tabs.sendMessage(tab.id, { type: "GET_PAGE_CONTEXT" }, (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (chrome.runtime.lastError || !res?.ok) {
+          resolve({ ok: false });
+          return;
+        }
+        resolve(res);
+      });
+    });
+  } catch (_) {
+    return { ok: false };
+  }
+}
+
+async function snapshotClipboardSilently() {
+  try {
+    const clip = (await readClipboardSmart()).trim();
+    if (clip) lastSeenClipboard = clip;
+  } catch (_) {}
+}
+
+async function applyRoutedInput({
+  text,
+  isEditable = false,
+  source = "manual",
+  modeOverride = null,
+  preferredTargetOverride = null
+}) {
+  const clean = (text || "").trim();
+  if (!clean) return false;
+
+  const intent = resolveInputIntent({ text: clean, isEditable, source });
+  const targetMode = modeOverride || intent.mode;
+  const targetLang =
+    preferredTargetOverride || (targetMode === "translate" ? intent.preferredTarget : "auto");
+
+  updateSourceContextBar(source, isEditable, intent.reason);
+
+  if (targetMode === "grammar") {
+    grammarInput.value = clean;
+    switchTab("grammar");
+    await runGrammarNow(clean);
+  } else {
+    translateInput.value = clean;
+    preferredTarget = targetLang;
+    syncTargetPills();
+    switchTab("translate");
+    await runTranslateNow(clean);
+  }
+  return true;
+}
+
 async function tryAutoSyncClipboard(isInitialOpen = false) {
   if (!settings.autoReadClipboard) return;
   if (!isInitialOpen && currentMode !== "translate") return;
@@ -401,10 +493,13 @@ async function tryAutoSyncClipboard(isInitialOpen = false) {
 
   if (clip !== lastSeenClipboard) {
     lastSeenClipboard = clip;
-    // 初次打开或侧边栏剪贴板变化时，自动填入并实时翻译
+    // 仅在无页面选中而回退到剪贴板，或侧边栏检测到新复制内容时自动填入
     if (isInitialOpen || isSidePanel) {
-      translateInput.value = clip;
-      runTranslateNow(clip);
+      await applyRoutedInput({
+        text: clip,
+        isEditable: false,
+        source: "clipboard"
+      });
     }
   }
 }
@@ -413,7 +508,23 @@ async function tryAutoSyncClipboard(isInitialOpen = false) {
 tabTranslate.addEventListener("click", () => switchTab("translate"));
 tabGrammar.addEventListener("click", () => switchTab("grammar"));
 
+syncPageSelectionBtn?.addEventListener("click", async () => {
+  const ctx = await getActivePageContext();
+  if (ctx?.ok && ctx.text) {
+    await snapshotClipboardSilently();
+    await applyRoutedInput({
+      text: ctx.text,
+      isEditable: !!ctx.isEditable,
+      source: ctx.source || "page-selection"
+    });
+    flashBtn(syncPageSelectionBtn, "已同步 ✓");
+  } else {
+    flashBtn(syncPageSelectionBtn, "当前页无选中");
+  }
+});
+
 translateInput.addEventListener("input", () => {
+  updateSourceContextBar("manual", false);
   clearTimeout(translateTimer);
   translateTimer = setTimeout(() => runTranslateNow(), 320);
 });
@@ -430,6 +541,7 @@ pasteToTranslateBtn.addEventListener("click", async () => {
   const clip = (await readClipboardSmart()).trim();
   if (clip) {
     lastSeenClipboard = clip;
+    updateSourceContextBar("clipboard", false, "手动粘贴剪贴板");
     translateInput.value = clip;
     runTranslateNow(clip);
   }
@@ -467,6 +579,7 @@ clearHistoryBtn.addEventListener("click", async () => {
 
 // 语法页事件
 grammarInput.addEventListener("input", () => {
+  updateSourceContextBar("manual", true);
   clearTimeout(grammarTimer);
   grammarTimer = setTimeout(() => runGrammarNow(), 550);
 });
@@ -483,6 +596,8 @@ clearGrammarBtn.addEventListener("click", () => {
 pasteToGrammarBtn.addEventListener("click", async () => {
   const clip = (await readClipboardSmart()).trim();
   if (clip) {
+    lastSeenClipboard = clip;
+    updateSourceContextBar("clipboard", true, "粘贴剪贴板检查语法");
     grammarInput.value = clip;
     runGrammarNow(clip);
   }
@@ -520,7 +635,9 @@ openSidePanelBtn?.addEventListener("click", async () => {
   const res = await sendMsg({
     type: "OPEN_SIDE_PANEL",
     initialText: activeText,
-    mode: currentMode
+    mode: currentMode,
+    preferredTarget,
+    isEditable: currentMode === "grammar"
   });
   if (res?.ok) {
     window.close();
@@ -618,30 +735,48 @@ async function init() {
   syncSettingsUI();
   refreshHistory();
 
-  // 检查是否有来自网页悬浮卡“固定到侧边栏”传递过来的任务
+  let handledInitialInput = false;
+
+  // 优先级 1：来自网页悬浮卡“固定到侧边栏”传递过来的任务
   const store = await chrome.storage.local.get(["pendingWorkspaceTask"]);
   const task = store.pendingWorkspaceTask;
   if (task && task.text && Date.now() - (task.ts || 0) < 15000) {
     await chrome.storage.local.remove(["pendingWorkspaceTask"]);
-    if (task.mode === "grammar") {
-      grammarInput.value = task.text;
-      switchTab("grammar");
-      await runGrammarNow(task.text);
-    } else {
-      translateInput.value = task.text;
-      switchTab("translate");
-      await runTranslateNow(task.text);
-    }
-    return;
+    await snapshotClipboardSilently();
+    await applyRoutedInput({
+      text: task.text,
+      isEditable: !!task.isEditable,
+      source: task.source || "pending-task",
+      modeOverride: task.mode || null,
+      preferredTargetOverride: task.preferredTarget || null
+    });
+    handledInitialInput = true;
   }
 
-  await tryAutoSyncClipboard(true);
+  // 优先级 2：实时读取当前活跃标签页的选中文本或聚焦输入框内容（避免被过时剪贴板覆盖）
+  if (!handledInitialInput) {
+    const pageCtx = await getActivePageContext();
+    if (pageCtx?.ok && pageCtx.text && pageCtx.text.length <= 5000) {
+      await snapshotClipboardSilently();
+      await applyRoutedInput({
+        text: pageCtx.text,
+        isEditable: !!pageCtx.isEditable,
+        source: pageCtx.source || "page-selection"
+      });
+      handledInitialInput = true;
+    }
+  }
+
+  // 优先级 3：页面无选中内容时，回退读取剪贴板
+  if (!handledInitialInput) {
+    await tryAutoSyncClipboard(true);
+  }
 
   window.addEventListener("focus", () => {
     tryAutoSyncClipboard(false);
   });
 
-  // 侧边栏伴读模式下，轻量监听剪贴板更新（看英文 Slack/邮件流时复制即翻！）
+  // 侧边栏伴读模式下，轻量监听剪贴板更新（仅当用户新复制内容时触发，不会覆盖已读取的页面选区）
   if (isSidePanel) {
     setInterval(() => {
       if (document.visibilityState === "visible") {

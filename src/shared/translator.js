@@ -1,3 +1,5 @@
+import { classifyTextLanguage } from "./intent.js";
+
 const translationCache = new Map();
 const MAX_CACHE_SIZE = 150;
 
@@ -7,12 +9,7 @@ export function detectLanguageDirection(text, preferredTarget = "auto") {
     return { sourceLang: "en", targetLang: "zh-CN", label: "英 → 中" };
   }
 
-  const cjkMatches = sample.match(/[\u4e00-\u9fff]/g) || [];
-  const latinMatches = sample.match(/[a-zA-Z]/g) || [];
-
-  const cjkRatio = cjkMatches.length / Math.max(sample.length, 1);
-  const isChineseSource =
-    cjkMatches.length >= 2 && (cjkRatio > 0.12 || cjkMatches.length * 2 >= latinMatches.length);
+  const isChineseSource = classifyTextLanguage(sample) === "zh";
 
   if (preferredTarget === "zh-CN") {
     return { sourceLang: isChineseSource ? "zh-CN" : "en", targetLang: "zh-CN", label: "译为中文" };

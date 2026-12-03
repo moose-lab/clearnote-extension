@@ -15,11 +15,91 @@
   let dotEl = null;
   let cardEl = null;
 
-  let currentText = "";
+  // 严格分离「划词暂存状态」与「卡片当前激活状态」，避免新选区提前覆盖导致缓存不失效
+  let pendingSelection = null; // { text, x, y, editableContext, intent }
+  let activeCardText = "";
   let currentMode = "translate"; // "translate" | "grammar"
+  let activePreferredTarget = "auto";
   let currentEditableContext = null; // 记录是否来自可编辑输入框，支持一键替换
+  let activeIntent = null;
   let cachedGrammarResult = null;
   let cachedTranslateResult = null;
+  let translateRequestSeq = 0;
+  let grammarRequestSeq = 0;
+
+  function classifyTextLanguage(text) {
+    const sample = (text || "").trim();
+    if (!sample) return "other";
+
+    const cjkMatches = sample.match(/[\u4e00-\u9fff]/g) || [];
+    const latinMatches = sample.match(/[a-zA-Z]/g) || [];
+    const cjkCount = cjkMatches.length;
+    const latinCount = latinMatches.length;
+    const cjkRatio = cjkCount / Math.max(sample.length, 1);
+
+    const isChinese =
+      cjkCount >= 1 &&
+      (cjkCount > latinCount ||
+        (cjkCount >= 2 && (cjkRatio > 0.12 || cjkCount * 2 >= latinCount)));
+
+    if (isChinese) return "zh";
+    if (latinCount >= 1) return "en";
+    return "other";
+  }
+
+  function resolveInputIntent({ text = "", isEditable = false } = {}) {
+    const clean = (text || "").trim();
+    const language = classifyTextLanguage(clean);
+
+    if (isEditable) {
+      if (language === "zh") {
+        return {
+          mode: "translate",
+          preferredTarget: "en",
+          language,
+          isEditable: true,
+          primaryLabel: "译成英文",
+          secondaryMode: "grammar",
+          secondaryLabel: "查语法",
+          reason: "可编辑框中文 · 自动译为英文"
+        };
+      }
+      return {
+        mode: "grammar",
+        preferredTarget: "auto",
+        language,
+        isEditable: true,
+        primaryLabel: "查语法",
+        secondaryMode: "translate",
+        secondaryLabel: "译",
+        reason: "可编辑框英文 · 自动检查语法"
+      };
+    }
+
+    if (language === "zh") {
+      return {
+        mode: "translate",
+        preferredTarget: "en",
+        language,
+        isEditable: false,
+        primaryLabel: "译成英文",
+        secondaryMode: "grammar",
+        secondaryLabel: "查语法",
+        reason: "只读中文 · 实时译为英文"
+      };
+    }
+
+    return {
+      mode: "translate",
+      preferredTarget: "zh-CN",
+      language,
+      isEditable: false,
+      primaryLabel: "译成中文",
+      secondaryMode: "grammar",
+      secondaryLabel: "查语法",
+      reason: "只读英文 · 实时译为中文"
+    };
+  }
 
   function loadSettings() {
     try {
@@ -67,36 +147,48 @@
 
       .cn-dot {
         position: fixed;
-        width: 32px;
         height: 32px;
         border-radius: 10px;
-        background: #177961;
-        color: #ffffff;
-        box-shadow: 0 4px 14px rgba(17, 24, 39, 0.18), 0 0 0 2px #ffffff;
+        background: #ffffff;
+        color: #1f2937;
+        border: 1px solid #d5e5de;
+        box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16), 0 1px 4px rgba(15, 23, 42, 0.08);
         display: none;
         align-items: center;
-        justify-content: center;
-        cursor: pointer;
+        padding: 3px;
+        gap: 3px;
         pointer-events: auto;
         user-select: none;
-        transition: transform 0.14s ease, background 0.14s ease;
-        font-size: 14px;
-        font-weight: 700;
-        letter-spacing: -0.3px;
+        animation: cnFadeIn 0.12s ease-out;
       }
-      .cn-dot:hover {
-        transform: scale(1.08);
+      .cn-pill-btn {
+        border: none;
+        height: 24px;
+        padding: 0 9px;
+        border-radius: 7px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        transition: background 0.14s ease, color 0.14s ease;
+      }
+      .cn-pill-primary {
+        background: #177961;
+        color: #ffffff;
+      }
+      .cn-pill-primary:hover {
         background: #12614e;
       }
-      .cn-dot-badge {
-        position: absolute;
-        right: -3px;
-        bottom: -3px;
-        width: 12px;
-        height: 12px;
-        border-radius: 999px;
-        background: #f59e0b;
-        border: 1.5px solid #ffffff;
+      .cn-pill-secondary {
+        background: transparent;
+        color: #4b5563;
+      }
+      .cn-pill-secondary:hover {
+        background: #eef3f0;
+        color: #111827;
       }
 
       .cn-card {
@@ -389,8 +481,10 @@
 
     dotEl = document.createElement("div");
     dotEl.className = "cn-dot";
-    dotEl.title = "点击查看翻译与英文语法检查";
-    dotEl.innerHTML = `<span>A</span><span class="cn-dot-badge"></span>`;
+    dotEl.innerHTML = `
+      <button type="button" class="cn-pill-btn cn-pill-primary" data-pill-action="primary">译</button>
+      <button type="button" class="cn-pill-btn cn-pill-secondary" data-pill-action="secondary">查语法</button>
+    `;
 
     cardEl = document.createElement("div");
     cardEl.className = "cn-card";
@@ -408,9 +502,28 @@
     dotEl.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
+      const snap = pendingSelection;
+      if (!snap || !snap.text) {
+        hideDot();
+        return;
+      }
+      const btn = e.target?.closest?.("[data-pill-action]");
+      const action = btn?.getAttribute("data-pill-action") || "primary";
       const rect = dotEl.getBoundingClientRect();
       hideDot();
-      openCardAt(rect.left, rect.bottom + 6, currentText, "translate");
+
+      const intent = snap.intent || resolveInputIntent({
+        text: snap.text,
+        isEditable: !!snap.editableContext
+      });
+      const chosenMode = action === "secondary" ? intent.secondaryMode : intent.mode;
+      const chosenTarget = chosenMode === "translate" ? intent.preferredTarget : "auto";
+
+      openCardAt(rect.left, rect.bottom + 6, snap.text, chosenMode, {
+        preferredTarget: chosenTarget,
+        editableContext: snap.editableContext || null,
+        intent
+      });
     });
 
     cardEl.addEventListener("mousedown", (e) => {
@@ -434,14 +547,30 @@
       .replace(/"/g, "&quot;");
   }
 
+  function findEditableAncestor(node) {
+    let cur = node;
+    if (cur && cur.nodeType === Node.TEXT_NODE) {
+      cur = cur.parentElement;
+    }
+    while (cur && cur.nodeType === Node.ELEMENT_NODE) {
+      if (cur.isContentEditable) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function isEditableInputEl(el) {
+    if (!el || el.readOnly || el.disabled) return false;
+    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName === "INPUT") {
+      return /^(text|search|email|url|tel|)$/i.test(el.type || "text");
+    }
+    return false;
+  }
+
   function captureEditableSelection() {
     const active = document.activeElement;
-    if (
-      active &&
-      (active.tagName === "TEXTAREA" ||
-        (active.tagName === "INPUT" &&
-          /^(text|search|email|url)$/i.test(active.type || "text")))
-    ) {
+    if (isEditableInputEl(active)) {
       const start = active.selectionStart;
       const end = active.selectionEnd;
       if (typeof start === "number" && typeof end === "number" && end > start) {
@@ -454,14 +583,44 @@
         };
       }
     }
-    if (active && active.isContentEditable) {
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      const editableRoot =
+        (active && active.isContentEditable ? active : null) ||
+        findEditableAncestor(sel.anchorNode) ||
+        findEditableAncestor(sel.focusNode);
+      if (editableRoot) {
         return {
           kind: "contenteditable",
-          el: active,
+          el: editableRoot,
           range: sel.getRangeAt(0).cloneRange(),
           text: sel.toString()
+        };
+      }
+    }
+    return null;
+  }
+
+  function captureFocusedEditableValue() {
+    const active = document.activeElement;
+    if (isEditableInputEl(active)) {
+      const val = (active.value || "").trim();
+      if (val && val.length <= 5000) {
+        return {
+          text: val,
+          isEditable: true,
+          source: "page-editable-value"
+        };
+      }
+    }
+    if (active && active.isContentEditable) {
+      const val = (active.innerText || active.textContent || "").trim();
+      if (val && val.length <= 5000) {
+        return {
+          text: val,
+          isEditable: true,
+          source: "page-editable-value"
         };
       }
     }
@@ -499,18 +658,36 @@
     return { left, top };
   }
 
-  function openCardAt(x, y, text, initialMode = "translate") {
+  function openCardAt(x, y, text, initialMode, options = {}) {
     const clean = (text || "").trim();
     if (!clean) return;
     ensureShadowUI();
     hideDot();
 
-    if (clean !== currentText) {
+    const nextEditable =
+      options.editableContext !== undefined ? options.editableContext : currentEditableContext;
+    const isEditable =
+      options.isEditable !== undefined ? !!options.isEditable : !!nextEditable;
+    const intent = options.intent || resolveInputIntent({ text: clean, isEditable });
+    const nextMode = initialMode || intent.mode;
+    const nextTarget =
+      options.preferredTarget || (nextMode === "translate" ? intent.preferredTarget : "auto");
+
+    if (clean !== activeCardText) {
       cachedTranslateResult = null;
       cachedGrammarResult = null;
+      translateRequestSeq += 1;
+      grammarRequestSeq += 1;
+    } else if (nextTarget !== activePreferredTarget) {
+      cachedTranslateResult = null;
+      translateRequestSeq += 1;
     }
-    currentText = clean;
-    currentMode = initialMode;
+
+    activeCardText = clean;
+    currentMode = nextMode;
+    activePreferredTarget = nextTarget;
+    currentEditableContext = nextEditable;
+    activeIntent = intent;
 
     const pos = clampCardPosition(x, y);
     cardEl.style.left = `${pos.left}px`;
@@ -526,32 +703,45 @@
   }
 
   function fetchTranslation() {
-    if (cachedTranslateResult) {
+    if (cachedTranslateResult && cachedTranslateResult._reqText === activeCardText) {
       renderCard();
       return;
     }
+    const reqId = ++translateRequestSeq;
+    const reqText = activeCardText;
+    const reqTarget = activePreferredTarget;
     renderCard(true);
     chrome.runtime.sendMessage(
-      { type: "TRANSLATE_TEXT", text: currentText },
+      { type: "TRANSLATE_TEXT", text: reqText, preferredTarget: reqTarget },
       (res) => {
         if (chrome.runtime.lastError) return;
-        cachedTranslateResult = res || { ok: false, error: "翻译请求未响应" };
+        if (reqId !== translateRequestSeq || reqText !== activeCardText) return;
+        cachedTranslateResult = {
+          ...(res || { ok: false, error: "翻译请求未响应" }),
+          _reqText: reqText
+        };
         renderCard(false);
       }
     );
   }
 
   function fetchGrammar() {
-    if (cachedGrammarResult) {
+    if (cachedGrammarResult && cachedGrammarResult._reqText === activeCardText) {
       renderCard();
       return;
     }
+    const reqId = ++grammarRequestSeq;
+    const reqText = activeCardText;
     renderCard(true);
     chrome.runtime.sendMessage(
-      { type: "CHECK_GRAMMAR", text: currentText },
+      { type: "CHECK_GRAMMAR", text: reqText },
       (res) => {
         if (chrome.runtime.lastError) return;
-        cachedGrammarResult = res || { ok: false, error: "语法检查未响应" };
+        if (reqId !== grammarRequestSeq || reqText !== activeCardText) return;
+        cachedGrammarResult = {
+          ...(res || { ok: false, error: "语法检查未响应" }),
+          _reqText: reqText
+        };
         renderCard(false);
       }
     );
@@ -585,13 +775,21 @@
                 .join("")}</div>`
             : "";
 
+        const tagText =
+          activeIntent?.reason || res.directionLabel || "中英互译";
+
         bodyHtml = `
-          <div class="cn-direction-tag">${escapeHtml(res.directionLabel || "中英互译")}</div>
+          <div class="cn-direction-tag">${escapeHtml(tagText)}</div>
           <div class="cn-result-box">${escapeHtml(res.translatedText)}</div>
           ${dictHtml}
           <div class="cn-toolbar-row">
-            <div style="display:flex;gap:6px;align-items:center;">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
               <button class="cn-btn cn-btn-primary" data-action="copy-trans">复制译文</button>
+              ${
+                currentEditableContext
+                  ? `<button class="cn-btn" data-action="replace-trans-editable">替换回输入框</button>`
+                  : ""
+              }
               <button class="cn-btn" data-action="switch-grammar">查语法与原因</button>
             </div>
             <button class="cn-muted-link" data-action="open-sidepanel">固定到侧边栏伴读 ↗</button>
@@ -755,6 +953,13 @@
       flashCopied(btn, settings.explainLang === "en" ? "Copied ✓" : "已复制 ✓");
       return;
     }
+    if (action === "replace-trans-editable" && cachedTranslateResult?.translatedText) {
+      const ok = replaceEditableText(cachedTranslateResult.translatedText);
+      if (ok) {
+        flashCopied(btn, "已替换 ✓");
+      }
+      return;
+    }
     if (action === "replace-editable" && cachedGrammarResult?.correctedText) {
       const ok = replaceEditableText(cachedGrammarResult.correctedText);
       if (ok) {
@@ -765,8 +970,11 @@
     if (action === "open-sidepanel") {
       chrome.runtime.sendMessage({
         type: "OPEN_SIDE_PANEL",
-        initialText: currentText,
-        mode: currentMode
+        initialText: activeCardText,
+        mode: currentMode,
+        preferredTarget: activePreferredTarget,
+        isEditable: !!currentEditableContext,
+        source: "pending-task"
       });
       hideCard();
     }
@@ -775,16 +983,16 @@
   function getSelectedTextAndAnchor(mouseEvent) {
     const editable = captureEditableSelection();
     if (editable && editable.text.trim()) {
-      currentEditableContext = editable;
       const rect = editable.el.getBoundingClientRect();
       return {
         text: editable.text.trim(),
+        editableContext: editable,
+        isEditable: true,
         x: mouseEvent?.clientX || rect.left + 24,
         y: mouseEvent?.clientY ? mouseEvent.clientY + 10 : rect.bottom + 6
       };
     }
 
-    currentEditableContext = null;
     const sel = window.getSelection();
     const text = sel ? sel.toString().trim() : "";
     if (!text) return null;
@@ -802,10 +1010,19 @@
       }
     } catch (_) {}
 
-    return { text, x, y };
+    return { text, editableContext: null, isEditable: false, x, y };
   }
 
-  // 1. 鼠标划词结束：显示极轻量小图标，不强弹大卡片打扰阅读
+  function updatePillForIntent(intent) {
+    if (!dotEl || !intent) return;
+    const primaryBtn = dotEl.querySelector('[data-pill-action="primary"]');
+    const secondaryBtn = dotEl.querySelector('[data-pill-action="secondary"]');
+    if (primaryBtn) primaryBtn.textContent = intent.primaryLabel;
+    if (secondaryBtn) secondaryBtn.textContent = intent.secondaryLabel;
+    dotEl.title = intent.reason;
+  }
+
+  // 1. 鼠标划词结束：根据「只读 vs 可编辑」与「中文 vs 英文」显示精准语义小胶囊
   document.addEventListener("mouseup", (e) => {
     if (hostEl && (e.target === hostEl || hostEl.contains(e.target))) return;
 
@@ -814,14 +1031,35 @@
       if (cardEl && cardEl.style.display === "flex") return;
 
       const info = getSelectedTextAndAnchor(e);
-      if (!info || info.text.length < 2 || info.text.length > 3000) {
+      if (!info || info.text.length < 1 || info.text.length > 3000) {
+        pendingSelection = null;
+        hideDot();
+        return;
+      }
+
+      // 纯单字符英文标点/单字母不误弹，单汉字允许触发
+      if (info.text.length === 1 && !/[\u4e00-\u9fff]/.test(info.text)) {
+        pendingSelection = null;
         hideDot();
         return;
       }
 
       ensureShadowUI();
-      currentText = info.text;
-      const left = Math.max(8, Math.min(info.x, window.innerWidth - 44));
+      const intent = resolveInputIntent({
+        text: info.text,
+        isEditable: info.isEditable
+      });
+      pendingSelection = {
+        text: info.text,
+        x: info.x,
+        y: info.y,
+        editableContext: info.editableContext,
+        intent
+      };
+      updatePillForIntent(intent);
+
+      const pillEstW = 140;
+      const left = Math.max(8, Math.min(info.x, window.innerWidth - pillEstW - 8));
       const top = Math.max(8, Math.min(info.y, window.innerHeight - 44));
       dotEl.style.left = `${left}px`;
       dotEl.style.top = `${top}px`;
@@ -829,7 +1067,7 @@
     }, 30);
   });
 
-  // 2. 中/日/韩高频肌肉记忆：连按两次复制 (Cmd+C + Cmd+C / Ctrl+C + Ctrl+C) 秒开翻译卡片
+  // 2. 中/日/韩高频肌肉记忆：连按两次复制 (Cmd+C + Cmd+C / Ctrl+C + Ctrl+C) 按上下文精准唤起
   document.addEventListener("copy", () => {
     if (!settings.doubleCopyTrigger) return;
     const now = Date.now();
@@ -839,13 +1077,27 @@
     if (delta > 80 && delta <= 680) {
       const info = getSelectedTextAndAnchor(null);
       if (info && info.text) {
-        openCardAt(info.x - 120, info.y + 6, info.text, "translate");
+        const intent = resolveInputIntent({
+          text: info.text,
+          isEditable: info.isEditable
+        });
+        openCardAt(info.x - 120, info.y + 6, info.text, intent.mode, {
+          preferredTarget: intent.preferredTarget,
+          editableContext: info.editableContext,
+          intent
+        });
       } else if (navigator.clipboard?.readText) {
         navigator.clipboard
           .readText()
           .then((clip) => {
-            if (clip && clip.trim()) {
-              openCardAt(window.innerWidth - 430, 72, clip.trim(), "translate");
+            const cleanClip = (clip || "").trim();
+            if (cleanClip) {
+              const intent = resolveInputIntent({ text: cleanClip, isEditable: false });
+              openCardAt(window.innerWidth - 430, 72, cleanClip, intent.mode, {
+                preferredTarget: intent.preferredTarget,
+                editableContext: null,
+                intent
+              });
             }
           })
           .catch(() => {});
@@ -856,25 +1108,61 @@
   // 点击页面空白处或按 Esc 收起悬浮层
   document.addEventListener("mousedown", (e) => {
     if (hostEl && (e.target === hostEl || hostEl.contains(e.target))) return;
+    pendingSelection = null;
     hideDot();
     hideCard();
   });
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      pendingSelection = null;
       hideDot();
       hideCard();
     }
   });
 
-  // 响应右键菜单或新手引导页触发的卡片预览
-  chrome.runtime.onMessage.addListener((msg) => {
+  // 响应右键菜单、新手引导页卡片预览，以及 Popup/侧边栏实时获取当前页面上下文
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type === "GET_PAGE_CONTEXT") {
+      const info = getSelectedTextAndAnchor(null);
+      if (info && info.text) {
+        sendResponse({
+          ok: true,
+          text: info.text,
+          isEditable: info.isEditable,
+          source: "page-selection"
+        });
+        return;
+      }
+      const focusedEditable = captureFocusedEditableValue();
+      if (focusedEditable) {
+        sendResponse({
+          ok: true,
+          text: focusedEditable.text,
+          isEditable: true,
+          source: focusedEditable.source
+        });
+        return;
+      }
+      sendResponse({ ok: true, text: "", isEditable: false, source: "none" });
+      return;
+    }
+
     if (msg?.type === "SHOW_INLINE_CARD" && msg.text) {
+      const editable = captureEditableSelection();
+      const isEditable = !!editable;
+      const intent = resolveInputIntent({ text: msg.text, isEditable });
+      const chosenMode = msg.mode || intent.mode;
       openCardAt(
         Math.max(24, window.innerWidth / 2 - 200),
         110,
         msg.text,
-        msg.mode || "translate"
+        chosenMode,
+        {
+          preferredTarget: chosenMode === "translate" ? intent.preferredTarget : "auto",
+          editableContext: editable,
+          intent
+        }
       );
     }
   });

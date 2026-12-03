@@ -116,6 +116,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 pendingWorkspaceTask: {
                   text: message.initialText,
                   mode: message.mode || "translate",
+                  preferredTarget: message.preferredTarget || "auto",
+                  isEditable: !!message.isEditable,
+                  source: message.source || "pending-task",
                   ts: Date.now()
                 }
               });

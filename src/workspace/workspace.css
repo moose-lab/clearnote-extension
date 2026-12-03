@@ -142,6 +142,34 @@ body[data-view="sidepanel"] #openSidePanelBtn {
   box-shadow: 0 2px 6px rgba(23, 121, 97, 0.08);
 }
 
+.source-context-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 16px 2px;
+}
+
+.source-context-text {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-context-text strong {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.source-sync-btn {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand);
+  white-space: nowrap;
+}
+
 .main-scroll {
   flex: 1;
   overflow-y: auto;
