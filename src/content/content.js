@@ -702,8 +702,13 @@
     }
   }
 
-  function fetchTranslation() {
-    if (cachedTranslateResult && cachedTranslateResult._reqText === activeCardText) {
+  function fetchTranslation(forceRetry = false) {
+    if (
+      !forceRetry &&
+      cachedTranslateResult?.ok &&
+      cachedTranslateResult._reqText === activeCardText &&
+      cachedTranslateResult._reqTarget === activePreferredTarget
+    ) {
       renderCard();
       return;
     }
@@ -714,19 +719,33 @@
     chrome.runtime.sendMessage(
       { type: "TRANSLATE_TEXT", text: reqText, preferredTarget: reqTarget },
       (res) => {
-        if (chrome.runtime.lastError) return;
         if (reqId !== translateRequestSeq || reqText !== activeCardText) return;
+        if (chrome.runtime.lastError) {
+          cachedTranslateResult = {
+            ok: false,
+            error: "扩展后台唤醒中或页面需刷新，请点击重试。",
+            _reqText: reqText,
+            _reqTarget: reqTarget
+          };
+          renderCard(false);
+          return;
+        }
         cachedTranslateResult = {
-          ...(res || { ok: false, error: "翻译请求未响应" }),
-          _reqText: reqText
+          ...(res || { ok: false, error: "翻译请求未响应，请点击重试。" }),
+          _reqText: reqText,
+          _reqTarget: reqTarget
         };
         renderCard(false);
       }
     );
   }
 
-  function fetchGrammar() {
-    if (cachedGrammarResult && cachedGrammarResult._reqText === activeCardText) {
+  function fetchGrammar(forceRetry = false) {
+    if (
+      !forceRetry &&
+      cachedGrammarResult?.ok &&
+      cachedGrammarResult._reqText === activeCardText
+    ) {
       renderCard();
       return;
     }
@@ -736,10 +755,18 @@
     chrome.runtime.sendMessage(
       { type: "CHECK_GRAMMAR", text: reqText },
       (res) => {
-        if (chrome.runtime.lastError) return;
         if (reqId !== grammarRequestSeq || reqText !== activeCardText) return;
+        if (chrome.runtime.lastError) {
+          cachedGrammarResult = {
+            ok: false,
+            error: "扩展后台唤醒中或页面需刷新，请点击重试。",
+            _reqText: reqText
+          };
+          renderCard(false);
+          return;
+        }
         cachedGrammarResult = {
-          ...(res || { ok: false, error: "语法检查未响应" }),
+          ...(res || { ok: false, error: "语法检查未响应，请点击重试。" }),
           _reqText: reqText
         };
         renderCard(false);
@@ -759,9 +786,15 @@
     } else if (currentMode === "translate") {
       const res = cachedTranslateResult;
       if (!res || !res.ok) {
-        bodyHtml = `<div class="cn-loading">${escapeHtml(
-          res?.error || "暂时无法获取翻译，请稍后重试。"
-        )}</div>`;
+        bodyHtml = `
+          <div class="cn-loading">${escapeHtml(
+            res?.error || "暂时无法获取翻译，请稍后重试。"
+          )}</div>
+          <div class="cn-toolbar-row">
+            <button class="cn-btn cn-btn-primary" data-action="retry-translate">点击重试 ↻</button>
+            <button class="cn-muted-link" data-action="open-sidepanel">固定到侧边栏伴读 ↗</button>
+          </div>
+        `;
       } else {
         const dictHtml =
           Array.isArray(res.dictionary) && res.dictionary.length
@@ -799,7 +832,14 @@
     } else {
       const res = cachedGrammarResult;
       if (!res || !res.ok) {
-        bodyHtml = `<div class="cn-loading">暂时无法完成语法检查，请稍后重试。</div>`;
+        bodyHtml = `
+          <div class="cn-loading">${escapeHtml(
+            res?.error || "暂时无法完成语法检查，请稍后重试。"
+          )}</div>
+          <div class="cn-toolbar-row">
+            <button class="cn-btn cn-btn-primary" data-action="retry-grammar">点击重试 ↻</button>
+          </div>
+        `;
       } else if (res.isChineseInput) {
         bodyHtml = `
           <div class="cn-direction-tag">检测到中文草稿 · 已自动译为英文</div>
@@ -928,9 +968,19 @@
       fetchTranslation();
       return;
     }
+    if (action === "retry-translate") {
+      currentMode = "translate";
+      fetchTranslation(true);
+      return;
+    }
     if (action === "tab-grammar" || action === "switch-grammar") {
       currentMode = "grammar";
       fetchGrammar();
+      return;
+    }
+    if (action === "retry-grammar") {
+      currentMode = "grammar";
+      fetchGrammar(true);
       return;
     }
     if (action === "lang-zh" || action === "lang-en") {

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ClearNote 轻译 · 英文办公翻译与语法伴侣",
   "short_name": "ClearNote 轻译",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "homepage_url": "https://clearnote-service.moosemosse19.workers.dev",
   "description": "专为英文办公打造：剪贴板与文本框实时中英互译、英文语法纠错及中/英双语原理解析，零配置开箱即用。",
   "icons": {
@@ -34,6 +34,7 @@
     "contextMenus"
   ],
   "host_permissions": [
+    "https://clearnote-service.moosemosse19.workers.dev/*",
     "https://translate.googleapis.com/*",
     "https://clients5.google.com/*",
     "https://api.mymemory.translated.net/*",

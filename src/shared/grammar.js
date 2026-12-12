@@ -298,7 +298,7 @@ const LT_CATEGORY_MAP = {
   MISC: { zh: "表达优化", en: "Usage" }
 };
 
-function enrichRuleExplanationZh(ruleId, original, replacement, translatedMsg) {
+function getStaticRuleExplanationZh(ruleId, original, replacement) {
   const id = (ruleId || "").toUpperCase();
   if (id.includes("EN_A_VS_AN")) {
     return `冠词 a / an 取决于后面单词开头的“发音”而不是拼写字母。“${replacement}”的读音与冠词更匹配（例如 user 以 /j/ 辅音开头用 a，hour 中 h 不发音以元音开头用 an）。`;
@@ -306,10 +306,13 @@ function enrichRuleExplanationZh(ruleId, original, replacement, translatedMsg) {
   if (id === "I_LOWERCASE") {
     return "英语中第一人称单数代词“I（我）”无论在句首还是句中，永远必须大写。";
   }
-  if (id.includes("AGREEMENT") || id.includes("HE_VERB_AGR") || id.includes("PERS_PRONOUN_AGREEMENT")) {
-    return `主谓一致问题：句子的主语单复数/人称与动词形式需要保持一致，建议改为“${replacement}”。${
-      translatedMsg ? `（提示：${translatedMsg}）` : ""
-    }`;
+  if (
+    id.includes("AGREEMENT") ||
+    id.includes("HE_VERB_AGR") ||
+    id.includes("PERS_PRONOUN_AGREEMENT") ||
+    id.includes("NON3PRS_VERB")
+  ) {
+    return `主谓一致问题：句子的主语单复数或人称与动词形式需要保持一致，建议改为“${replacement}”。`;
   }
   if (id.includes("UPPERCASE_SENTENCE_START")) {
     return "英文完整句子的第一个单词首字母需要大写，使邮件和消息更专业易读。";
@@ -318,9 +321,60 @@ function enrichRuleExplanationZh(ruleId, original, replacement, translatedMsg) {
     return `单词“${original}”可能存在拼写笔误，常见正确拼写为“${replacement}”。`;
   }
   if (id.includes("DOUBLESPACE") || id.includes("WHITESPACE")) {
-    return "此处存在多余的连续空格，保留单个空格会让英文排版更整洁。";
+    return "此处存在多余或缺失的空格，调整后能让英文排版更整洁规范。";
   }
-  return translatedMsg || `此处使用“${replacement}”比“${original}”更符合标准英语语法与书写习惯。`;
+  if (id.includes("WORD_REPEAT")) {
+    return `此处出现了连续重复的词“${original}”，保留单个“${replacement}”即可。`;
+  }
+  return "";
+}
+
+function buildFallbackExplanationZh(original, replacement, translatedMsg = "") {
+  return (
+    translatedMsg ||
+    `此处使用“${replacement}”比“${original}”更符合标准英语语法与书写习惯。`
+  );
+}
+
+async function batchTranslateGrammarMessages(messages) {
+  const unique = Array.from(new Set(messages.filter(Boolean)));
+  const resultMap = new Map();
+  if (!unique.length) return resultMap;
+
+  if (unique.length === 1) {
+    const tr = await translateText(unique[0], "zh-CN");
+    if (tr.ok && tr.translatedText) {
+      resultMap.set(unique[0], tr.translatedText.trim());
+    }
+    return resultMap;
+  }
+
+  // 将多条语法英文提示合并为单次请求发送，彻底消除 Promise.all 8 路并发触发的 429 风暴
+  const batchedInput = unique.map((msg, idx) => `[${idx + 1}] ${msg}`).join("\n");
+  const tr = await translateText(batchedInput, "zh-CN");
+  if (!tr.ok || !tr.translatedText) return resultMap;
+
+  const markerRegex = /(?:\[(\d+)\]|【(\d+)】)\s*([\s\S]*?)(?=(?:\[\d+\]|【\d+】)|$)/g;
+  let match;
+  while ((match = markerRegex.exec(tr.translatedText)) !== null) {
+    const index = Number(match[1] || match[2]) - 1;
+    const content = (match[3] || "").trim();
+    if (index >= 0 && index < unique.length && content) {
+      resultMap.set(unique[index], content);
+    }
+  }
+
+  if (resultMap.size === 0) {
+    const lines = tr.translatedText
+      .split(/\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === unique.length) {
+      unique.forEach((orig, idx) => resultMap.set(orig, lines[idx]));
+    }
+  }
+
+  return resultMap;
 }
 
 function runLocalWorkplaceChecks(text) {
@@ -500,25 +554,39 @@ export async function checkEnglishGrammar(rawText) {
 
   accepted.sort((a, b) => a.offset - b.offset);
 
-  // 为需要动态翻译解释的通用规则补齐自然中文原因（并行处理，限制最多前 8 条动态翻译保证极速响应）
-  await Promise.all(
-    accepted.map(async (issue, idx) => {
-      if (issue.whyZh) return;
-      let translatedMsg = "";
-      if (idx < 8 && issue.rawMessageEn) {
-        const tr = await translateText(issue.rawMessageEn, "zh-CN");
-        if (tr.ok && tr.translatedText) {
-          translatedMsg = tr.translatedText;
-        }
-      }
-      issue.whyZh = enrichRuleExplanationZh(
-        issue.ruleId,
+  // 1. 优先匹配本地高频语法解释（0 网络请求）
+  const dynamicCandidates = [];
+  for (const issue of accepted) {
+    if (issue.whyZh) continue;
+    const staticZh = getStaticRuleExplanationZh(
+      issue.ruleId,
+      issue.original,
+      issue.replacement
+    );
+    if (staticZh) {
+      issue.whyZh = staticZh;
+    } else if (issue.rawMessageEn && dynamicCandidates.length < 8) {
+      dynamicCandidates.push(issue);
+    }
+  }
+
+  // 2. 对剩余长尾规则将英文提示合并为至多 1 次批量翻译请求，杜绝多路并发限流
+  const translatedMap = await batchTranslateGrammarMessages(
+    dynamicCandidates.map((item) => item.rawMessageEn)
+  );
+
+  for (const issue of accepted) {
+    if (!issue.whyZh) {
+      const translatedMsg = issue.rawMessageEn
+        ? translatedMap.get(issue.rawMessageEn) || ""
+        : "";
+      issue.whyZh = buildFallbackExplanationZh(
         issue.original,
         issue.replacement,
         translatedMsg
       );
-    })
-  );
+    }
+  }
 
   const { correctedText, segments } = buildCorrectedResult(text, accepted);
 

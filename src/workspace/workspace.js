@@ -181,10 +181,16 @@ async function runTranslateNow(textOverride) {
   if (reqId !== translateRequestSeq) return;
 
   if (!res?.ok) {
-    translateStatusText.textContent = "网络波动";
+    translateStatusText.textContent =
+      res?.errorCode === "RATE_LIMITED" ? "通道繁忙" : "网络波动";
     translateOutput.innerHTML = `<span class="empty-hint">${escapeHtml(
       res?.error || "翻译暂时未响应，请检查网络后重试。"
-    )}</span>`;
+    )} <button id="retryTranslateInlineBtn" class="text-btn" type="button" style="color:#177961;font-weight:600;margin-left:6px;">点击重试 ↻</button></span>`;
+    dictContainer.style.display = "none";
+    translateActions.style.display = "none";
+    document
+      .getElementById("retryTranslateInlineBtn")
+      ?.addEventListener("click", () => runTranslateNow(text));
     return;
   }
 
@@ -526,7 +532,7 @@ syncPageSelectionBtn?.addEventListener("click", async () => {
 translateInput.addEventListener("input", () => {
   updateSourceContextBar("manual", false);
   clearTimeout(translateTimer);
-  translateTimer = setTimeout(() => runTranslateNow(), 320);
+  translateTimer = setTimeout(() => runTranslateNow(), 520);
 });
 
 targetLangGroup.querySelectorAll(".pill-btn").forEach((btn) => {
