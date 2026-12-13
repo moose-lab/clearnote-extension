@@ -1,6 +1,6 @@
 # 轻译 ClearNote · Chrome 英文办公翻译与语法伴侣
 
-> Zero-configuration Chrome extension (Manifest V3) built for non-native professionals working in English — instant Chinese-English translation & workplace English grammar checking with bilingual **"why this change helps"** explanations.
+> **轻译 ClearNote** is a free, open-source Chrome extension by [Li Minghao](https://www.minghao.si/) that translates between Chinese and English and checks workplace English grammar, explaining each fix in both languages. It is zero-config, available now, and is **not** the ClearNote notes app (`clearnote.app`).
 
 [![Official Site](https://img.shields.io/badge/landing%20page-desk.minghao.si-177961)](https://desk.minghao.si)
 [![Version](https://img.shields.io/badge/version-v1.0.2-177961)](https://github.com/moose-lab/clearnote-extension/releases/tag/v1.0.2)
@@ -31,7 +31,7 @@
 
 ### 3. 30 秒零门槛新手引导 & 隐私本地优先
 - 首次安装自动打开交互式上手页，30 秒体验全部核心能力。
-- 无需登录账号，不收集、不存储任何网页浏览历史；仅在用户主动触发翻译或纠错时通过 HTTPS 实时传输当前选中/输入文本。详见[隐私权政策](https://clearnote-service.moosemosse19.workers.dev/privacy)。
+- 无需登录账号，不收集、不存储任何网页浏览历史；仅在用户主动触发翻译或纠错时通过 HTTPS 实时传输当前选中/输入文本。详见[隐私权政策](https://desk.minghao.si/privacy)。
 
 ---
 
