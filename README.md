@@ -2,9 +2,12 @@
 
 > Zero-configuration Chrome extension (Manifest V3) built for non-native professionals working in English — instant Chinese-English translation & workplace English grammar checking with bilingual **"why this change helps"** explanations.
 
+[![Official Site](https://img.shields.io/badge/landing%20page-desk.minghao.si-177961)](https://desk.minghao.si)
 [![Version](https://img.shields.io/badge/version-v1.0.2-177961)](https://github.com/moose-lab/clearnote-extension/releases/tag/v1.0.2)
 [![Manifest](https://img.shields.io/badge/Chrome-Manifest%20V3-blue)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+
+**官方落地页与在线体验**：<https://desk.minghao.si> · **设计规范**：[DESIGN.md](./DESIGN.md)
 
 **轻译 ClearNote** 专为日常英文办公的非母语职场人士打造：无需注册账号、无需配置 API Key，安装后开箱即用。
 
